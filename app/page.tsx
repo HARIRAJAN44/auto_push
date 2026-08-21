@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 export default function Home() {
   const [sourceRepo, setSourceRepo] = useState('');
-  const [targetRepo, setTargetRepo] = useState('');
+  const [newRepoName, setNewRepoName] = useState('');
   const [githubToken, setGithubToken] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
@@ -12,21 +12,41 @@ export default function Home() {
   const handleCopy = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setStatus('Cloning and pushing repository... This might take a minute.');
+    setStatus('Forking repository... This might take a minute.');
 
     try {
-      const response = await fetch('/api/clone', {
+      // Parse the GitHub URL
+      // E.g., https://github.com/username/repo-name
+      const url = new URL(sourceRepo);
+      const parts = url.pathname.split('/').filter(Boolean);
+      
+      if (parts.length < 2) {
+        throw new Error('Invalid GitHub URL. Must be in the format https://github.com/owner/repo');
+      }
+
+      const owner = parts[0];
+      const repo = parts[1].replace('.git', '');
+
+      const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/forks`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceRepo, targetRepo, githubToken }),
+        headers: {
+          'Authorization': `Bearer ${githubToken}`,
+          'Accept': 'application/vnd.github.v3+json',
+          'Content-Type': 'application/json',
+          'X-GitHub-Api-Version': '2022-11-28'
+        },
+        body: JSON.stringify({
+          name: newRepoName || undefined,
+          default_branch_only: false
+        }),
       });
 
       const data = await response.json();
       
-      if (response.ok) {
-        setStatus('Success! The repository has been copied to your account.');
+      if (response.ok || response.status === 202) {
+        setStatus(`Success! The repository has been copied to your account at: ${data.html_url}`);
       } else {
-        setStatus(`Error: ${data.message}`);
+        setStatus(`Error: ${data.message || 'Failed to fork the repository'}`);
       }
     } catch (error: any) {
       setStatus(`Error: ${error.message}`);
@@ -57,20 +77,19 @@ export default function Home() {
             </div>
             
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Target Repository URL</label>
+              <label className="block text-sm font-medium text-gray-300 mb-2">New Repository Name (Optional)</label>
               <input 
-                type="url" 
-                required
-                value={targetRepo}
-                onChange={(e) => setTargetRepo(e.target.value)}
-                placeholder="https://github.com/yourname/new-empty-repo"
+                type="text" 
+                value={newRepoName}
+                onChange={(e) => setNewRepoName(e.target.value)}
+                placeholder="Leave blank to use original name"
                 className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 transition-all"
               />
-              <p className="text-xs text-gray-500 mt-2">Create an empty repository on your GitHub first, and paste the URL here.</p>
+              <p className="text-xs text-gray-500 mt-2">By default, it will use the same name as the original repository.</p>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Your GitHub Personal Access Token</label>
+              <label className="block text-sm font-medium text-gray-300 mb-2">Your GitHub Personal Access Token (with repo scope)</label>
               <input 
                 type="password" 
                 required
@@ -91,8 +110,12 @@ export default function Home() {
           </form>
 
           {status && (
-            <div className={`mt-6 p-4 rounded-xl text-center ${status.includes('Success') ? 'bg-green-500/10 text-green-400 border border-green-500/20' : status.includes('Error') ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'}`}>
-              {status}
+            <div className={`mt-6 p-4 rounded-xl text-center break-words ${status.includes('Success') ? 'bg-green-500/10 text-green-400 border border-green-500/20' : status.includes('Error') ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'}`}>
+              {status.includes('http') ? (
+                <span>
+                  Success! Copied to <a href={status.split('at: ')[1]} target="_blank" rel="noopener noreferrer" className="underline font-bold text-blue-300">{status.split('at: ')[1]}</a>
+                </span>
+              ) : status}
             </div>
           )}
         </div>
